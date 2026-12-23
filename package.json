@@ -1,0 +1,20 @@
+{
+  "name": "ai-trip-buddy",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AI Trip Buddy: a travel itinerary demo with a small AI that runs on your computer.",
+  "type": "module",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env trip.js",
+    "trip": "node --watch-path=. --env-file-if-exists=.env trip.js",
+    "postinstall": "node model.js",
+    "model": "node model.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22.9"
+  },
+  "dependencies": {
+    "node-llama-cpp": "^3.22.5"
+  }
+}

@@ -1,0 +1,883 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Trip Buddy</title>
+<style>
+  :root{color-scheme:light dark}
+  body{margin:0;padding:16px;font:15px/1.5 system-ui,sans-serif;height:100dvh;box-sizing:border-box;display:flex;justify-content:center;gap:16px}
+  /* Chat on the left, itinerary on the right once there is one. */
+  /* The photo sits on <html>: stop browser extensions (e.g. Night Mode) from painting <body> over it. */
+  body{background:transparent!important}
+  main,#result{box-sizing:border-box;min-height:0;min-width:0;display:flex;flex-direction:column;gap:12px;padding:14px;border-radius:16px;background:color-mix(in srgb,Canvas 94%,transparent)}
+  main{flex:0 1 640px}
+  #result p{margin:0;padding:8px 12px;border-radius:12px;border:1px solid #8884}
+  h1{font-size:18px;margin:0}
+  #log{flex:1;overflow:auto;display:flex;flex-direction:column;gap:8px}
+  #log p{margin:0;padding:8px 12px;border-radius:12px;border:1px solid #8884;max-width:85%;white-space:pre-wrap;align-self:flex-start}
+  button{font:inherit;font-size:14px;padding:8px 14px;border-radius:999px;border:1px solid #8886;background:none;color:inherit;cursor:pointer}
+  button[aria-pressed=true],button.primary{background:#1a66d9;border-color:#1a66d9;color:#fff}
+  #choices button{display:inline-flex;align-items:center;gap:7px}
+  /* Ocean blue "+ Add" looks tappable; green once it is in the trip. */
+  section button[data-page]{background:#0b7fab;border-color:#0b7fab;color:#fff;font-weight:600;padding:5px 14px;display:inline-flex;align-items:center;gap:5px}
+  section button[data-page]::before{content:'+';font-size:16px;line-height:1}
+  section button[data-page]:hover{filter:brightness(1.12)}
+  section button[data-page].added{background:#1f8a5b;border-color:#1f8a5b}
+  section button[data-page].added::before{content:'✓';font-size:13px}
+  .thumb{flex:none;width:56px;height:56px;border-radius:10px;object-fit:cover;align-self:center;display:grid;place-items:center;background:#0b7fab22;font-style:normal;font-size:22px}
+  #choices:has(.bar)::after{content:'';order:1;flex-basis:100%}
+  #choices button.bar{order:2}
+  #choices button.bar svg{flex:none}
+  section div.row-near,section div.row-far{margin:0 -8px;padding-left:8px;padding-right:8px;border-radius:8px}
+  section div.row-near{background:color-mix(in srgb,#1f8a5b 16%,Canvas)}
+  section div.row-far{background:color-mix(in srgb,#d93636 14%,Canvas)}
+  select{font:inherit;font-size:12px;flex:none;align-self:center;width:6.5em;padding:3px 6px;border-radius:999px;border:1px solid #0b7fab;background:Canvas;color:inherit;cursor:pointer}
+  section button.pick{flex:none;background:#0b7fab;border-color:#0b7fab;color:#fff;font-weight:600;padding:4px 12px}
+  section button.pick.added{background:#1f8a5b;border-color:#1f8a5b}
+  section div>b{align-self:center;font-size:12px}
+  .season{display:inline-flex}
+  .mini{flex:none;width:48px;height:48px;object-fit:cover;border-radius:10px;align-self:center}
+  @media print{#result .mini{width:18px;height:18px;border-radius:4px}}
+  .known{border-left:1px solid #8886;padding-left:7px;letter-spacing:2px}
+  button:disabled{opacity:.35;cursor:default}
+  #choices{display:flex;flex-wrap:wrap;gap:8px}
+  section button{padding:2px 10px;font-size:12px;align-self:center}
+  section{border:1px solid #8884;border-radius:12px;padding:10px 14px;flex:none}
+  section h2{font-size:15px;margin:0 0 6px}
+  section div{display:flex;gap:10px;padding:5px 0;border-top:1px solid #8883}
+  section time{font-variant-numeric:tabular-nums;opacity:.6}
+  section span{flex:1}
+  section span.icon{flex:none;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,var(--tint) 18%,Canvas);color:color-mix(in srgb,var(--tint) 75%,CanvasText)}
+  section time{min-width:5.5em}
+  section small{display:block;opacity:.7}
+  section small{white-space:pre-line}
+  html{background:Canvas var(--photo, none) center/cover fixed}
+  main>h1,.note{background:color-mix(in srgb,Canvas 80%,transparent);align-self:flex-start;padding:2px 8px;border-radius:8px}
+  #log p:not(.user),section,#choices button:not(.primary){background-color:color-mix(in srgb,Canvas 90%,transparent)}
+  section div button{flex:none}
+  /* Soft colours for the choices, mixed with the page colour so they also work in dark mode. */
+  #choices button:nth-child(6n+1){--tint:#4f9cf9}
+  #choices button:nth-child(6n+2){--tint:#2fbf8f}
+  #choices button:nth-child(6n+3){--tint:#ff9457}
+  #choices button:nth-child(6n+4){--tint:#9b7bf0}
+  #choices button:nth-child(6n+5){--tint:#f06c9b}
+  #choices button:nth-child(6n){--tint:#e8b923}
+  #choices button:not(.primary,[aria-pressed=true]){background-color:color-mix(in srgb,var(--tint) 18%,Canvas);border-color:color-mix(in srgb,var(--tint) 45%,Canvas)}
+  #prompt{margin:0;flex:none;align-self:flex-start;padding:8px 12px;border-radius:12px;border:1px solid #8884;background:Canvas}
+  #prompt:empty{display:none}
+  .far{color:#c2410c;font-weight:600}
+  .note{font-size:12px;opacity:.6;margin:0}
+  input,button{font:inherit;padding:10px 14px;border-radius:10px;border:1px solid #8886}
+  input{flex:1}
+  #result header{display:flex;justify-content:space-between;align-items:center;gap:10px}
+  @media print{
+    :root{color-scheme:light}
+    html{background:none}
+    body{display:block;height:auto;padding:0}
+    main,#result header nav,#result nav.tabs,#result select,#result section button{display:none}
+    #result,#result.open{display:block;position:static;transform:none;animation:none;width:auto;max-height:none;overflow:visible;padding:0;background:none}
+    #result .pane{display:none}
+    #result .pane[data-tab=itinerary]{display:block!important}
+    #result .day{display:contents!important}
+    #result .day>*{margin:0 0 5px}
+    #result .pane>*{margin:0 0 10px}
+    section{break-inside:avoid}
+    *{print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  }
+
+  /* Design system of honestfivestar.com: white base with dark mode, blue brand, round bordered cards. */
+  @font-face{font-family:'Inter Variable';font-weight:100 900;font-display:swap;src:url(/inter.woff2) format('woff2')}
+  :root{
+    --bg-page:#f6f8fc;--bg-subtle:#f1f4fa;--surface:#ffffff;--border:#e6e9f1;--border-strong:#d5dae6;
+    --text:#0f1424;--text-muted:#5b6275;--text-faint:#8f97ab;
+    --brand-50:#eef4ff;--brand-100:#dbe7ff;--brand-500:#2f6bff;--brand-600:#1f55e0;--brand-700:#1a45b8;--on-brand:#ffffff;
+    --success:#16a34a;--success-soft:#dcfce7;--danger:#dc2626;--danger-soft:#fee2e2;
+    --radius-sm:10px;--radius-md:16px;--radius-lg:24px;
+    --shadow-sm:0 1px 2px rgb(15 20 36 / .04),0 1px 1px rgb(15 20 36 / .03);
+    --shadow-md:0 10px 30px rgb(15 20 36 / .08);
+  }
+  @media screen and (prefers-color-scheme:dark){
+    :root{
+      --bg-page:#080b13;--bg-subtle:#10141f;--surface:#141926;--border:#232a3d;--border-strong:#323a52;
+      --text:#f2f4fa;--text-muted:#a3abc0;--text-faint:#7a839c;--brand-50:#14203f;--brand-100:#1b2d5a;--brand-700:#9bb9ff;
+      --success-soft:#11301d;--danger-soft:#3a1717;--shadow-sm:0 1px 2px rgb(0 0 0 / .4);--shadow-md:0 10px 30px rgb(0 0 0 / .45);
+    }
+  }
+  html{background-color:var(--bg-page);background-image:var(--photo,none);background-position:center;background-size:cover;background-attachment:fixed}
+  @media print{html{background-image:none}}
+  body{color:var(--text);font-family:'Inter Variable',system-ui,sans-serif;line-height:1.6;-webkit-font-smoothing:antialiased}
+  h1,#result h1,section h2{font-weight:800;letter-spacing:-.02em;line-height:1.2}
+  a{color:var(--brand-600)}
+  main,#result{background:color-mix(in srgb,var(--surface) 95%,transparent);border:1px solid var(--border);border-radius:var(--radius-lg);box-shadow:var(--shadow-md);padding:24px}
+  section{background:var(--surface)!important;border:1px solid var(--border);border-radius:var(--radius-lg);box-shadow:var(--shadow-sm);padding:16px 20px}
+  section div{border-top-color:var(--border)}
+  section small{opacity:1;color:var(--text-muted)}
+  section time{opacity:1;color:var(--text-faint)}
+  section span.icon{background:var(--brand-50);color:var(--brand-700);border-radius:var(--radius-sm)}
+  .note{opacity:1;color:var(--text-faint)}
+  #log p,#result p,#prompt{background:var(--bg-subtle)!important;border-color:var(--border);border-radius:var(--radius-md)}
+  button{border-radius:var(--radius-md);border:1px solid var(--border-strong);font-weight:600;transition:transform .2s,background .2s}
+  button:not(:disabled):hover{transform:translateY(-1px)}
+  button:focus-visible,select:focus-visible{outline:2px solid var(--brand-500);outline-offset:2px}
+  #choices button{min-height:40px}
+  button.primary,button[aria-pressed=true],section button.pick,section button[data-page]{background:var(--brand-500);border-color:var(--brand-500);color:var(--on-brand);box-shadow:0 6px 16px color-mix(in srgb,var(--brand-500) 35%,transparent)}
+  button.primary:hover,section button.pick:hover,section button[data-page]:hover{background:var(--brand-600)}
+  section button.pick.added,section button[data-page].added{background:var(--success);border-color:var(--success);box-shadow:none}
+  select{border-color:var(--border-strong);border-radius:var(--radius-sm);background:var(--surface);color:var(--text)}
+  section div.row-near{background:var(--success-soft)}
+  section div.row-far{background:var(--danger-soft)}
+  .far{color:var(--danger)}
+  .thumb{border-radius:var(--radius-sm)}
+  @media (prefers-reduced-motion:reduce){button{transition:none}}
+  @media print{html,#result{background:#fff;border:0;box-shadow:none;padding:0}section{box-shadow:none}}
+  @media (max-width:767px){main,#result{padding:16px}body{padding:8px;gap:8px}}
+  /* Paper for the traveller: A4, two columns, one short line per detail. About 8 days fit on a page. */
+  @page{size:A4;margin:7mm}
+  @media print{
+    body{font-size:9.5px;line-height:1.28;color:#000}
+    #result .pane[data-tab=itinerary]{columns:2;column-gap:5mm}
+    #result header{margin:0 0 6px}
+    #result h1{font-size:15px}
+    #result .pane>*{margin:0 0 5px}
+    #result .pane>p{padding:2px 7px;font-size:8.5px;break-inside:avoid;break-after:avoid;border-radius:6px}
+    #result section{padding:4px 9px;border-radius:8px;break-inside:avoid}
+    #result section h2{font-size:11px;margin:0 0 2px}
+    #result section div{gap:6px;padding:1px 0;align-items:center}
+    #result section time{min-width:4.2em;font-size:8.5px}
+    #result section time small{font-size:7.5px}
+    #result section span{min-width:0}
+    #result section span.icon{width:15px;height:15px;border-radius:4px}
+    #result section span.icon svg{width:10px;height:10px}
+    #result section small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:8px}
+    #result section a{color:#000;text-decoration:none}
+    #result section b{font-size:8.5px}
+    /* An empty box on every line, to tick off with a pen. */
+    #result section div::after{content:'';flex:none;width:10px;height:10px;border:1.2px solid #000;border-radius:2px;margin-left:auto}
+    #result section a[href*='google.com/travel'],#result section a[href*='rome2rio']{display:none}
+  }
+  /* Choices are small tags; the result pops up over the page. */
+  main{flex:0 1 680px}
+  #choices{gap:6px}
+  #choices button{border-radius:999px;font-size:13px;padding:4px 12px;min-height:34px}
+  #choices button.bar{padding:6px 16px}
+  main{flex:0 1 560px}
+  #result{display:none;flex:0 1 760px;overflow:auto;padding:0 20px 20px;background:var(--surface)}
+  #result.open{display:flex}
+  #result>*{flex:none}
+  #result header{position:sticky;top:0;z-index:1;background:var(--surface);padding:16px 0 8px}
+  #result .tabs{display:flex;flex-wrap:wrap;gap:6px}
+  #result .tabs button{border-radius:999px;font-size:13px;padding:5px 14px}
+  #result .pane,#result .day{display:flex;flex-direction:column;gap:12px}
+  #result .pane[hidden],#result .day[hidden]{display:none}
+  @media screen and (max-width:900px){body{flex-direction:column}main,#result{flex:1 1 0}}
+  /* Continents and countries as photo cards, two by two. */
+  #choices button.photo{flex:1 1 calc(50% - 6px);min-height:150px;justify-content:center;border:6px solid #e4fbc4;border-radius:18px;background-size:cover;background-position:center;color:#fff;font-size:22px;font-weight:700;text-shadow:0 1px 8px rgb(0 0 0 / .6);padding:0;transition:transform .2s}
+  #choices button.photo:hover{transform:translateY(-3px)}
+  /* The trip form and its panels of choices. */
+  main{overflow:auto}
+  #log{min-height:220px}
+  main>*:not(#log,#scroll){flex:none}
+  #planner{display:grid;grid-template-columns:1.1fr 1.3fr 1fr;gap:8px;padding:12px;border:1px solid var(--border);border-radius:16px;background:var(--surface);box-shadow:var(--shadow-md)}
+  #planner .where,#planner .panel,#planner .create{grid-column:1/-1}
+  #planner .where{display:flex;flex-wrap:wrap;align-items:center;gap:6px;border:1px solid var(--border);border-radius:12px;padding:4px 10px}
+  #planner .where .field{border:0;padding:2px 0;margin-right:6px}
+  #planner .field{display:flex;flex-direction:column;align-items:flex-start;text-align:left;border-radius:12px;padding:4px 10px;min-width:0}
+  #planner .field[aria-expanded=true]{border-color:#4f9cf9;box-shadow:0 0 0 2px #4f9cf955}
+  #planner .chip{font-size:13px;padding:2px 10px;background:color-mix(in srgb,#4f9cf9 18%,transparent)}
+  #planner .panel{display:flex;flex-direction:column;gap:10px;max-height:340px;overflow:auto;padding:10px;border:1px solid var(--border);border-radius:14px}
+  #planner .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  #planner .tile{border-radius:10px}
+  #planner .tile:disabled,#planner .city:disabled{opacity:.4;cursor:default}
+  #planner .picktabs{display:grid;grid-auto-flow:column;grid-auto-columns:1fr}
+  #planner .picktabs button{border:0;border-bottom:3px solid transparent;border-radius:0}
+  #planner .picktabs button[aria-pressed=true]{background:none;color:#4f9cf9;border-bottom-color:#4f9cf9}
+  #planner .cities{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:8px}
+  #planner .city{height:84px;flex:none;display:flex;align-items:flex-end;padding:0;overflow:hidden;border:3px solid transparent;border-radius:12px;background:#35586b center/cover;color:#fff}
+  #planner .city span{width:100%;padding:2px 4px;font-size:12px;background:rgb(8 11 19 / .6)}
+  #planner .city[aria-pressed=true]{border-color:#2fbf8f}
+  #planner .city[aria-pressed=true] span{background:#14795a}
+  #planner .create{border:0;color:#fff;font-weight:700;padding:11px;background:linear-gradient(90deg,#4f9cf9,#6d4de6)}
+  #planner .create:disabled{opacity:.5;cursor:default}
+  /* Waiting for the plan. */
+  #result .waiting{margin:auto;display:flex;flex-direction:column;align-items:center;gap:20px;padding:60px 0}
+  #result .waiting i{color:#4f9cf9;animation:bob 1.6s ease-in-out infinite}
+  #result .waiting ol{margin:0;padding:14px 20px 14px 38px;border:1px solid var(--border);border-radius:14px;line-height:2.1}
+  #result .waiting li{opacity:.35;animation:lit .4s forwards}
+  @keyframes lit{to{opacity:1;color:#6d4de6;font-weight:600}}
+  @keyframes bob{50%{transform:translate(8px,-10px)}}
+  @media (prefers-reduced-motion:reduce){#result .waiting i{animation:none}}
+  /* The left side scrolls as one page: no small box inside a box. */
+  #log{flex:none;overflow:visible;min-height:0}
+  #planner .panel>.primary{position:sticky;bottom:0;flex:none}
+  #result header button{display:inline-flex;align-items:center;gap:8px}
+  #choices button.photo{flex-wrap:wrap;align-content:center;font-size:18px}
+  #choices button.photo .known{flex-basis:100%;border:0;margin:0;padding:0;justify-content:center}
+  /* The title, form and question stay put; only what is under them scrolls. */
+  main{overflow:hidden}
+  #scroll{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:12px}
+  #scroll>*{flex:none}
+  #planner .panel{max-height:min(340px,36dvh)}
+  @media screen and (max-width:900px),(max-height:600px){main{overflow:auto}#scroll{flex:none;overflow:visible}}
+  /* Seven continents: shorter cards. */
+  #choices button.photo{min-height:112px}
+  /* Last word for paper: only the days, whichever tab is open. */
+  @media print{#result .pane:not([data-tab=itinerary]){display:none!important}}
+</style>
+</head>
+<body>
+  <main>
+  <h1>AI Trip Buddy</h1>
+  <p class="note">AI picks places for you. Demo: prices and times are rough estimates.</p>
+  <form id="planner" aria-label="Plan your trip"></form>
+  <p id="prompt" aria-live="polite"></p>
+  <div id="scroll">
+  <div id="choices"></div>
+  <div id="log" aria-live="polite"></div>
+  </div>
+  </main>
+  <aside id="result" aria-label="Your itinerary"></aside>
+<script type="module">
+  import { clearBackground, setBackground } from '/bg.js'
+  import { clock, season, year } from '/season.js'
+  import { lucide } from '/icons.js'
+  import { paintScene } from '/scenes.js'
+  import { CARDS, paintCards, paintCountries, photoOf } from '/continents.js'
+  import { dishFor } from '/food.js'
+  import { ORIGINS, findHome, homeCity, leg } from '/transport.js'
+  const log = document.getElementById('log'), choices = document.getElementById('choices')
+  const result = document.getElementById('result')
+  let areas, trip
+  const wishlist = new Map() // page name -> shown name
+  let refresh = () => {} // redraws the choices after the wishlist changes
+  const FAR = 300 // km in a straight line: roughly where a flight or a full travel day is needed
+
+  // Straight-line distance in km, or null when a place has no coordinates.
+  const km = (a, b) => {
+    if (a?.lat === undefined || b?.lat === undefined) return null
+    const rad = Math.PI / 180
+    const h = Math.sin(((b.lat - a.lat) * rad) / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(((b.long - a.long) * rad) / 2) ** 2
+    return Math.round(12742 * Math.asin(Math.sqrt(h)))
+  }
+
+  // Each row shows how far it is from the nearest place already added.
+  function showDistances() {
+    log.querySelectorAll('small.distance').forEach((label) => {
+      const others = [...wishlist].filter(([page]) => page !== label.dataset.page)
+      const near = others.map(([, p]) => [km(label.position, p), p.name]).filter(([d]) => d !== null).sort((a, b) => a[0] - b[0])[0]
+      label.textContent = !near && others.length ? 'distance unknown' : near ? `${near[0].toLocaleString('en-US')} km from ${near[1]}${near[0] > FAR ? ' · far' : ''}` : ''
+      // The whole row turns green when near, red when far.
+      const row = label.closest('.place')
+      row.classList.toggle('row-near', !!near && near[0] <= FAR)
+      row.classList.toggle('row-far', !!near && near[0] > FAR)
+    })
+  }
+
+  // Visit order: start with the first place added, then always the nearest one left.
+  function route() {
+    const left = [...wishlist].map(([page, p]) => ({ page, ...p }))
+    const path = left.splice(0, 1)
+    while (left.length) {
+      const last = path.at(-1)
+      const distances = left.map((p) => km(last, p) ?? Infinity)
+      path.push(...left.splice(distances.indexOf(Math.min(...distances)), 1))
+    }
+    return path
+  }
+  const el = (tag, ...children) => {
+    const node = document.createElement(tag)
+    node.append(...children)
+    return node
+  }
+  // These sit on their own row, each with an icon.
+  const BAR_ICONS = { 'Make itinerary': 'calendar', 'Start over': 'restart', Back: 'restart', 'Export PDF': 'download' }
+  const button = (label, onclick, props) => {
+    const node = Object.assign(el('button', label), { type: 'button', onclick }, props)
+    const icon = Object.entries(BAR_ICONS).find(([name]) => label.startsWith(name))?.[1]
+    if (!icon) return node
+    node.prepend(lucide(icon))
+    node.classList.add('bar')
+    return node
+  }
+  const say = (role, text) => {
+    const p = el('p', text)
+    p.className = role
+    log.append(p)
+    log.scrollTop = log.scrollHeight
+    return p
+  }
+  // A choice was made: clear the question and its buttons (no echo bubble, it looked like a button).
+  const prompt = document.getElementById('prompt')
+  const answered = () => {
+    prompt.textContent = ''
+    choices.replaceChildren()
+  }
+
+  // What each country is known for: a picture of the trip before choosing. Picked by hand, not searched.
+  const KNOWN_FOR = {
+    'China': ['🏯🐼🥟', 'Great Wall, Pandas, Dumplings'],
+    'Hong Kong': ['🌃🥟🛍️', 'Skyline, Dim sum, Shopping'],
+    'Japan': ['🗻🍣⛩️', 'Mount Fuji, Sushi, Shrines'],
+    'Thailand': ['🛕🏝️🍜', 'Temples, Islands, Street food'],
+    'Macau': ['🎡🏛️🥮', 'Entertainment, Old town, Pastries'],
+    'Saudi Arabia': ['🕋🐪🏜️', 'Pilgrimage, Desert, Rock sites'],
+    'Malaysia': ['🏙️🌴🍛', 'Twin towers, Rainforest, Food'],
+    'UAE': ['🏙️🏜️🛍️', 'Skyscrapers, Desert safari, Shopping'],
+    'Vietnam': ['🛶🍜🏮', 'Halong Bay, Pho, Old towns'],
+    'South Korea': ['🏯🎤🍲', 'Palaces, K-pop, Korean food'],
+    'Indonesia': ['🌋🏄🛕', 'Volcanoes, Surfing, Temples'],
+    'France': ['🗼🥐🎨', 'Eiffel Tower, Pastries, Museums'],
+    'Spain': ['💃🏖️🥘', 'Flamenco, Beaches, Paella'],
+    'Turkey': ['🎈🕌🥙', 'Balloon rides, Mosques, Kebab'],
+    'Italy': ['🏛️🍕🛶', 'Ancient ruins, Pizza, Venice'],
+    'United Kingdom': ['🏰🎡🫖', 'Castles, London Eye, Tea'],
+    'Greece': ['🏛️🏝️🥗', 'Temples, Islands, Food'],
+    'Germany': ['🏰🍺🥨', 'Castles, Beer halls, Pretzels'],
+    'Austria': ['🎻⛷️🍰', 'Classical music, Skiing, Cafes'],
+    'Portugal': ['🚋🏄🐟', 'Trams, Surfing, Seafood'],
+    'Netherlands': ['🌷🚲🛶', 'Tulips, Cycling, Canals'],
+    'United States': ['🗽🎢🏞️', 'Statue of Liberty, Theme parks, National parks'],
+    'Mexico': ['🌮🛕🏖️', 'Tacos, Mayan pyramids, Beaches'],
+    'Canada': ['🍁🏔️🌊', 'Maple, Mountains, Niagara Falls'],
+    'Brazil': ['⚽🎭🌴', 'Football, Carnival, Amazon'],
+    'Dominican Republic': ['🏖️🤿💃', 'Beaches, Snorkelling, Merengue'],
+    'Colombia': ['☕💃🏞️', 'Coffee farms, Salsa, Mountains'],
+    'Puerto Rico': ['🏖️🏰🌴', 'Beaches, Old forts, Rainforest'],
+    'Chile': ['🏜️🏔️🍷', 'Atacama desert, Andes, Wine'],
+    'Argentina': ['💃🥩🧊', 'Tango, Steak, Glaciers'],
+    'Peru': ['🏔️🦙🥾', 'Machu Picchu, Llamas, Hiking'],
+    'Morocco': ['🏜️🐪🫖', 'Desert, Camel rides, Mint tea'],
+    'Egypt': ['🔺🐪🤿', 'Pyramids, Camel rides, Diving'],
+    'Tunisia': ['🏛️🏖️🏜️', 'Ruins, Beaches, Desert'],
+    'South Africa': ['🦁🏔️🍷', 'Safari, Table Mountain, Wine'],
+    'Algeria': ['🏜️🏛️🐪', 'Sahara, Roman ruins, Camels'],
+    'Zambia': ['🌊🦛🛶', 'Victoria Falls, Safari, Canoeing'],
+    'Tanzania': ['🦁🏔️🏝️', 'Safari, Kilimanjaro, Zanzibar'],
+    'Zimbabwe': ['🌊🐘🗿', 'Victoria Falls, Elephants, Stone ruins'],
+    'Mauritius': ['🏝️🤿⛰️', 'Beaches, Diving, Hiking'],
+    'Uganda': ['🦍🌿🚣', 'Gorillas, Forests, Rafting'],
+  }
+
+  // The flag emoji of a country, from its two-letter code.
+  const codes = new Map([['Turkey', 'TR'], ['UAE', 'AE'], ['Macau', 'MO'], ['Hong Kong', 'HK'], ['Vietnam', 'VN']])
+  const names = new Intl.DisplayNames(['en'], { type: 'region' })
+  const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+  for (const a of A) for (const b of A) if (names.of(a + b) !== a + b && !codes.has(names.of(a + b))) codes.set(names.of(a + b), a + b)
+  const flag = (country) => {
+    const code = codes.get(country)
+    if (!code) return ''
+    const mark = el('span', String.fromCodePoint(...[...code].map((c) => 0x1f1a5 + c.charCodeAt(0))))
+    mark.setAttribute('aria-hidden', 'true')
+    return mark
+  }
+
+  // One choice: a tap moves on.
+  const one = (question, options, next) => {
+    prompt.textContent = question
+    document.getElementById('scroll').scrollTop = 0
+    choices.replaceChildren(...options.map(([label, value, disabled, mark]) => {
+      const b = button(label, () => { answered(); next(value) }, { disabled })
+      if (mark) b.prepend(mark)
+      const known = KNOWN_FOR[label]
+      if (known) {
+        const icons = el('span', known[0])
+        icons.className = 'known'
+        icons.setAttribute('aria-hidden', 'true')
+        b.append(icons)
+        b.title = known[1]
+      }
+      return b
+    }))
+  }
+  // Several choices: tap to toggle, then continue.
+  const many = (question, options, all, next) => {
+    prompt.textContent = question
+    document.getElementById('scroll').scrollTop = 0
+    const picked = new Set()
+    const done = button('Next', () => {
+      const chosen = options.filter(([, v]) => picked.has(v))
+      answered()
+      next(chosen.map(([, v]) => v))
+    }, { className: 'primary' })
+    const toggles = options.map(([label, value]) => {
+      const b = button(label, () => {
+        picked.has(value) ? picked.delete(value) : picked.add(value)
+        b.setAttribute('aria-pressed', picked.has(value))
+      })
+      b.setAttribute('aria-pressed', false)
+      return b
+    })
+    choices.replaceChildren(...toggles, done)
+  }
+
+  function start() {
+    log.replaceChildren()
+    result.replaceChildren()
+    closeResult()
+    prompt.textContent = ''
+    clearBackground()
+    paintScene()
+    wishlist.clear()
+    refresh = () => {}
+    current = null
+    catalog = {}
+    open = null
+    renderForm()
+    one('Which continent do you want to visit?', Object.keys(CARDS).map((c) => [c, c]), search)
+    paintCards([...choices.children])
+  }
+
+  async function search(continent) {
+    const wait = say('assistant', `Loading countries in ${continent}…`)
+    let found
+    try {
+      found = await (await fetch(`/countries?continent=${continent}`)).json()
+      if (!found.countries) throw new Error(found.error)
+    } catch {
+      wait.textContent = 'The search failed. Please try again shortly.'
+      choices.replaceChildren(button('Try again', () => search(continent), { className: 'primary' }), button('Change continent', start))
+      return
+    }
+    wait.textContent = `Most visited countries in ${continent}.`
+    // Indonesia is always offered in Asia: it is the only country with a schedule so far.
+    const list = continent === 'Asia' && !found.countries.some((c) => c.page === 'Indonesia') ? [...found.countries, { name: 'Indonesia', page: 'Indonesia' }] : found.countries
+    one('Which country?', [...list.map((c) => [c.name, c, false, flag(c.name)]), ['← Change continent', null]], (country) => (country ? explore(country) : start()))
+    paintCountries([...choices.children].slice(0, list.length), list.map((c) => c.name), continent)
+  }
+
+  const listCard = (title, items) =>
+    el('section', el('h2', title), ...items.map((i) => {
+      const distance = el('small')
+      distance.className = 'distance'
+      distance.position = i
+      distance.dataset.page = i.page ?? i.name
+      // A small photo of the place, or a map pin when the guide has none.
+      const thumb = i.thumb ? Object.assign(el('img'), { src: i.thumb, alt: '', loading: 'lazy' }) : el('i', lucide('pin', 22))
+      thumb.className = 'thumb'
+      const row = el('div', thumb, el('span', i.name, el('small', i.note), distance))
+      row.className = 'place'
+      const page = i.page ?? i.name
+      const add = button(wishlist.has(page) ? 'Added' : 'Add', (e) => {
+        toggle(page, { name: i.name, lat: i.lat, long: i.long })
+      })
+      add.dataset.page = page
+      add.classList.toggle('added', wishlist.has(page))
+      row.append(add)
+      return row
+    }))
+
+  async function explore(country) {
+    const wait = say('assistant', `Loading places in ${country.name}…`)
+    const actions = []
+    if (country.page === 'Indonesia') actions.push(button('Plan a Jogja trip', () => { answered(); jogja() }, { className: 'primary' }))
+    try {
+      const found = await (await fetch(`/highlights?country=${encodeURIComponent(country.page)}`)).json()
+      if (!found.source) throw new Error(found.error)
+      wait.textContent = country.page === 'Antarctica'
+        ? 'Antarctica is visited by expedition ship, mostly November to March. No airline flights are planned.'
+        : `Things to see in ${country.name}:`
+      // A different sight or city of this country each time.
+      setBackground([...found.places, ...found.cities].map((p) => p.page ?? p.name))
+      for (const [title, items] of [['Cities', found.cities], ['Places to see', found.places]]) if (items.length) log.append(listCard(title, items))
+      catalog = { Cities: found.cities, 'Places to see': found.places }
+      renderForm()
+      showDistances()
+      return ask(country, actions)
+    } catch {
+      wait.textContent = `Could not find places in ${country.name} yet.`
+      actions.push(button('Try again', () => explore(country)))
+    }
+    choices.replaceChildren(...actions, button('Start over', start))
+  }
+
+  // The AI step: choose an interest, the model picks from the search results.
+  function ask(country, actions) {
+    current = { country, actions }
+    prompt.textContent = 'What do you like? The AI will pick for you.'
+    const interests = ['nature', 'beaches', 'culture and history', 'food', 'family fun', 'adventure']
+    refresh = () => {
+      choices.replaceChildren(...interests.map((i) => button(i[0].toUpperCase() + i.slice(1), () => { refresh = () => {}; recommend(country, i, actions) })), ...actions, button('Start over', start))
+    }
+    refresh()
+  }
+
+  async function recommend(country, interest, actions) {
+    answered()
+    const wait = say('assistant', 'The AI is reading the results…')
+    try {
+      const out = await (await fetch(`/pick?country=${encodeURIComponent(country.page)}&interest=${encodeURIComponent(interest)}`)).json()
+      if (!out.picks) throw new Error(out.error)
+      wait.textContent = `AI picks in ${country.name} for ${interest} (a small model, please check):`
+      log.append(listCard('AI picks', out.picks))
+      showDistances()
+      wait.scrollIntoView()
+    } catch {
+      wait.textContent = 'The AI is not available right now.'
+    }
+    ask(country, actions)
+  }
+
+  function toggle(page, place) {
+    if (wishlist.has(page)) wishlist.delete(page)
+    else if (wishlist.size < 5) wishlist.set(page, place)
+    log.querySelectorAll(`button[data-page="${CSS.escape(page)}"]`).forEach((b) => {
+      b.textContent = wishlist.has(page) ? 'Added' : 'Add'
+      b.classList.toggle('added', wishlist.has(page))
+    })
+    showDistances()
+    refresh()
+    renderForm()
+  }
+
+  // The trip form on the left. Each field opens a panel of choices under the form.
+  const SEASON_SIGNS = { Winter: '❄️', Spring: '🌸', Summer: '☀️', Autumn: '🍂', 'Rainy season': '🌧️', 'Dry season': '☀️' }
+  const tripForm = { from: homeCity(), month: (new Date().getMonth() + 1) % 12, days: 3 }
+  let current = null // the country being planned, set by ask()
+  let origins = ORIGINS // cities to fly from: replaced by those of the laptop's country
+  async function loadOrigins() {
+    const home = await findHome()
+    if (!home) return
+    const use = (cities) => {
+      origins = Object.fromEntries(cities.map((c) => [c.name, { lat: c.lat, long: c.long }]))
+      renderForm()
+    }
+    if (tripForm.from === homeCity()) tripForm.from = home.name // not changed by the user
+    use([home])
+    // Countries without a list of cities (such as Singapore) keep just the one.
+    const found = await (await fetch(`/highlights?country=${encodeURIComponent(home.country)}`)).json()
+    const others = (found.cities ?? []).filter((c) => c.lat !== undefined && c.name !== home.name && c.name !== `${home.name} City`)
+    // Big airports the Indonesia guide does not list as cities.
+    const extra = home.country === 'Indonesia' ? ['Surabaya', 'Denpasar'].filter((n) => n !== home.name).map((name) => ({ name, ...ORIGINS[name] })) : []
+    use([home, ...extra, ...others])
+  }
+  let catalog = {} // its places, by tab title
+  let open = null // which field's panel is open
+  let tab = 'Cities'
+  let seasons = { page: null, list: [] } // of the first place on the route
+
+  const monthName = (n) => `${SEASON_SIGNS[seasons.list[n]] ?? ''} ${MONTHS[n]}`.trim()
+  const dayName = (n) => `${n} day${n > 1 ? 's' : ''}`
+
+  function renderForm() {
+    const planner = document.getElementById('planner')
+    const places = wishlist.size ? route() : []
+    const first = places[0]
+    if (first?.page !== seasons.page) {
+      seasons = { page: first?.page, list: [] }
+      if (first) year(first).then((list) => {
+        if (seasons.page !== first.page) return
+        seasons.list = list
+        renderForm()
+      }).catch(() => {})
+    }
+    tripForm.days = Math.max(tripForm.days, places.length)
+
+    const show = (name) => { open = open === name ? null : name; renderForm() }
+    const field = (name, label, value) => {
+      const node = button('', () => show(name), { className: 'field' })
+      node.append(el('small', label), el('b', value))
+      node.setAttribute('aria-expanded', open === name)
+      return node
+    }
+    const tile = (label, chosen, pick, off) => {
+      const node = button(label, () => { pick(); open = null; renderForm() }, { className: 'tile', disabled: !!off })
+      node.setAttribute('aria-pressed', chosen)
+      return node
+    }
+    const grid = (...tiles) => {
+      const box = el('div', ...tiles)
+      box.className = 'grid'
+      return box
+    }
+
+    const card = (i) => {
+      const page = i.page ?? i.name
+      const node = button('', () => toggle(page, { name: i.name, lat: i.lat, long: i.long }), { className: 'city', disabled: !wishlist.has(page) && wishlist.size >= 5 })
+      node.append(el('span', i.name))
+      if (i.thumb) node.style.backgroundImage = `url("${i.thumb}")`
+      node.setAttribute('aria-pressed', wishlist.has(page))
+      return node
+    }
+    const panels = {
+      from: () => [grid(...Object.keys(origins).map((c) => tile(c, tripForm.from === c, () => (tripForm.from = c))), tile('No flights', !tripForm.from, () => (tripForm.from = '')))],
+      month: () => [grid(...MONTHS.map((m, n) => tile(monthName(n), tripForm.month === n, () => (tripForm.month = n))))],
+      days: () => [grid(...Array.from({ length: 10 }, (_, i) => i + 1).map((n) => tile(dayName(n), tripForm.days === n, () => (tripForm.days = n), n < places.length)))],
+      where: () => {
+        const titles = Object.keys(catalog).filter((t) => catalog[t].length)
+        if (!titles.length) return [el('p', 'Choose a continent and a country below first.')]
+        if (!titles.includes(tab)) tab = titles[0]
+        const tabs = el('nav', ...titles.map((t) => {
+          const node = button(t, () => { tab = t; renderForm() })
+          node.setAttribute('aria-pressed', tab === t)
+          return node
+        }))
+        tabs.className = 'picktabs'
+        const cards = el('div', ...catalog[tab].map(card))
+        cards.className = 'cities'
+        return [tabs, cards, button('Confirm', () => show('where'), { className: 'primary' })]
+      },
+    }
+
+    const chips = places.map((p) => button(`${p.name} ✕`, () => toggle(p.page, p), { className: 'chip', ariaLabel: `Remove ${p.name}` }))
+    const where = el('div', field('where', 'Destination', chips.length ? '' : 'Choose your places'), ...chips)
+    where.className = 'where'
+    const create = el('button', '✨ Create a plan')
+    Object.assign(create, { type: 'submit', className: 'create', disabled: !places.length })
+    const panel = open ? el('div', ...panels[open]()) : null
+    if (panel) panel.className = 'panel'
+    const scroll = planner.querySelector('.panel')?.scrollTop ?? 0
+    planner.replaceChildren(
+      where,
+      field('from', 'From', tripForm.from || 'No flights'),
+      field('month', 'Month', monthName(tripForm.month)),
+      field('days', 'Days', dayName(tripForm.days)),
+      ...(panel ? [panel] : []),
+      create,
+    )
+    if (panel) panel.scrollTop = scroll
+    planner.onsubmit = (e) => {
+      e.preventDefault()
+      open = null
+      renderForm()
+      if (current && wishlist.size) itinerary(current.country, current.actions, tripForm.days, tripForm.month, tripForm.from || null)
+    }
+  }
+
+  // While the plan is built, the right side says what is happening.
+  const showWaiting = () => {
+    const steps = ['Reading the guides for your places', 'Picking sights, food and hotels', 'Arranging your days']
+    const list = el('ol', ...steps.map((text, n) => {
+      const step = el('li', text)
+      step.style.animationDelay = `${n * 2.5}s`
+      return step
+    }))
+    const box = el('div', el('i', lucide('plane', 44)), list)
+    box.className = 'waiting'
+    result.replaceChildren(box)
+    openResult()
+  }
+
+  // The result column appears on the right once there is an itinerary.
+  const openResult = () => {
+    result.classList.add('open')
+    result.scrollTop = 0
+  }
+  const closeResult = () => result.classList.remove('open')
+
+  // The browser's print dialog saves as PDF; the print styles below keep only the itinerary.
+  const heading = (title) => {
+    const save = button('Export PDF', () => window.print(), { className: 'primary' })
+    return el('header', el('h1', title), el('nav', save))
+  }
+  const pane = (tab, ...children) => {
+    const box = el('div', ...children)
+    box.className = 'pane'
+    box.dataset.tab = tab
+    return box
+  }
+
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+
+  // The place's own photo; the kind icon when there is none or it cannot load.
+  const picture = (item, kind) => {
+    if (!item.thumb) {
+      const fallback = icon(kind)
+      if (kind === 'eat') {
+        const dish = dishFor(item.name, current?.country.page)
+        photoOf(dish).then((src) => {
+          if (!src) return
+          const img = Object.assign(el('img'), { src, alt: dish, title: `Example dish: ${dish}, not a photo of this restaurant`, className: 'mini' })
+          img.onerror = () => img.replaceWith(fallback)
+          fallback.replaceWith(img)
+        })
+      }
+      return fallback
+    }
+    const img = Object.assign(el('img'), { src: item.thumb, alt: '', className: 'mini' })
+    img.onerror = () => img.replaceWith(icon(kind))
+    return img
+  }
+
+  // Draws the plan from its data, in tabs: the days, then hotels, food and transport to choose from.
+  function showTrip(plan, path) {
+    const { days, extras, stays } = plan
+    const keep = result.scrollTop
+    const redraw = () => showTrip(plan, path)
+    const text = (i) => (i.name === 'Free time' ? '' : [i.price || 'check price', i.hours].filter(Boolean).join('\n'))
+    const link = (i) => (i.url ? Object.assign(el('a', i.name), { href: i.url, target: '_blank', rel: 'noopener noreferrer' }) : i.name)
+    const inPlan = () => new Set(days.flatMap((d) => d.items.map((i) => i.name)))
+    // A drop-down that does something with the chosen option.
+    const menu = (label, options, choose) => {
+      const select = el('select', new Option(label, ''), ...options.map(([name], n) => new Option(name, n)))
+      select.setAttribute('aria-label', label)
+      select.onchange = () => choose(options[select.value][1])
+      return select
+    }
+
+    const dayCard = (d) => {
+      const pool = extras.find((x) => x.place === d.place)
+      const rows = d.items.map((item, n) => {
+        const meal = item.time === 'Lunch' || item.time === 'Dinner'
+        const used = inPlan()
+        const others = (meal ? pool.restaurants : pool.sights).filter((x) => !used.has(x.name))
+        const swap = others.length
+          ? menu('Swap', others.map((x) => [x.name, x]), (x) => {
+              d.items[n] = { ...x, time: item.time }
+              redraw()
+            })
+          : ''
+        return el('div', el('time', clock(item.time), el('small', item.time)), picture(item, item.kind), el('span', link(item), el('small', text(item))), swap)
+      })
+      const stay = stays[d.place]
+      if (stay) rows.push(el('div', el('time', 'Stay'), picture(stay, 'sleep'), el('span', link(stay), el('small', stay.price || 'check price'))))
+      const weather = plan.weather[d.place]
+      return el('section', el('h2', `Day ${d.day}: ${d.place}`), ...(weather ? [el('small', `${MONTHS[plan.month]}: ${weather}`)] : []), ...rows)
+    }
+
+    const travel = (from, to, distance) => {
+      const way = leg(from, to, distance)
+      const link = Object.assign(el('a', 'Check times & fares'), { href: way.url, target: '_blank', rel: 'noopener noreferrer' })
+      return el('section', el('div', icon(way.mode), el('span', way.text, el('small', link))))
+    }
+    const last = path.at(-1)
+    const groups = days.map((d, i) => {
+      const parts = []
+      const n = path.findIndex((p) => p.page === d.place)
+      if (i === 0 && plan.from) parts.push(travel(plan.from, path[0].name, km(origins[plan.from], path[0])))
+      if (n > 0 && days[i - 1]?.place !== d.place) parts.push(travel(path[n - 1].name, path[n].name, km(path[n - 1], path[n])))
+      parts.push(dayCard(d))
+      if (i === days.length - 1 && plan.from) parts.push(travel(last.name, plan.from, km(last, origins[plan.from])))
+      const group = el('div', ...parts)
+      group.className = 'day'
+      return group
+    })
+
+    const empty = el('div', 'Nothing listed for this place.')
+    const hotels = (x) =>
+      el('section', el('h2', `Where to stay in ${x.place}`), ...x.hotels.map((h) => {
+        const chosen = stays[x.place]?.name === h.name
+        const pick = button(chosen ? 'Chosen' : 'Choose', () => {
+          stays[x.place] = chosen ? null : h
+          redraw()
+        }, { className: chosen ? 'pick added' : 'pick' })
+        return el('div', picture(h, 'sleep'), el('span', link(h), el('small', h.price || 'check price')), pick)
+      }), ...(x.hotels.length ? [] : [empty.cloneNode(true)]))
+
+    const restaurants = (x) =>
+      el('section', el('h2', `Restaurants in ${x.place}`), el('small', 'Pictures show example dishes, not the restaurant.'), ...x.restaurants.map((r) => {
+        const slots = days.filter((d) => d.place === x.place).flatMap((d) =>
+          d.items.map((item, n) => ({ d, n, item })).filter(({ item }) => item.time === 'Lunch' || item.time === 'Dinner'))
+        const taken = slots.find(({ item }) => item.name === r.name)
+        const put = taken
+          ? el('b', `Day ${taken.d.day} ${taken.item.time.toLowerCase()}`)
+          : menu('Add to…', slots.map((slot) => [`Day ${slot.d.day} ${slot.item.time.toLowerCase()}`, slot]), ({ d, n, item }) => {
+              d.items[n] = { ...r, time: item.time }
+              redraw()
+            })
+        return el('div', picture(r, 'eat'), el('span', link(r), el('small', [r.price || 'check price', !r.thumb && `pictured: ${dishFor(r.name, current?.country.page)}`].filter(Boolean).join(' · '))), put)
+      }), ...(x.restaurants.length ? [] : [empty.cloneNode(true)]))
+
+    const arrive = (x) =>
+      el('section', el('h2', `Getting to ${x.place}`), ...x.arrive.map((a) => el('div', icon(a.mode), el('span', el('small', a.note)))),
+        ...(x.arrive.length ? [] : [empty.cloneNode(true)]))
+    const tab = plan.tab ?? 'overview'
+    const show = (value) => { plan.tab = value; redraw(); result.scrollTop = 0 }
+    const tabs = el('nav', ...[['Overview', 'overview'], ...days.map((d, i) => [`Day ${d.day}`, i]), ['Food', 'food']].map(([label, value]) => {
+      const node = button(label, () => show(value))
+      node.setAttribute('aria-pressed', tab === value)
+      return node
+    }))
+    tabs.className = 'tabs'
+    groups.forEach((group, i) => (group.hidden = tab !== i))
+    const overview = pane('overview', ...extras.map(arrive), ...extras.map(hotels))
+    const itineraryPane = pane('itinerary', ...groups)
+    const food = pane('food', ...extras.map(restaurants))
+    overview.hidden = tab !== 'overview'
+    itineraryPane.hidden = typeof tab !== 'number'
+    food.hidden = tab !== 'food'
+    result.replaceChildren(heading(`Your ${days.length}-day itinerary`), tabs, overview, itineraryPane, food)
+    result.scrollTop = keep
+  }
+
+  async function itinerary(country, actions, days, month, from) {
+    const wait = say('assistant', 'Building your itinerary…')
+    const path = route()
+    const before = [...result.childNodes]
+    showWaiting()
+    const query = new URLSearchParams([['days', days], ...path.map((p) => ['place', p.page])])
+    try {
+      const out = await (await fetch(`/itinerary?${query}`)).json()
+      if (!out.days) throw new Error(out.error)
+      wait.textContent = `Your ${days}-day itinerary is ready. Check opening hours and prices before you go.`
+      // Weather is a bonus: the plan still shows if it cannot be fetched.
+      const weather = Object.fromEntries(await Promise.all(path.map(async (p) => [p.page, await season(p, month).catch(() => '')])))
+      // One hotel per place to start with; it can be changed in the Hotels tab.
+      const stays = Object.fromEntries(out.extras.map((x) => [x.place, x.hotels[0] ?? null]))
+      showTrip({ days: out.days, extras: out.extras, stays, month, weather, from: country.page === 'Antarctica' ? null : from }, path)
+      openResult()
+      ask(country, actions)
+    } catch {
+      wait.textContent = 'Could not build the itinerary. Please try again shortly.'
+      wait.scrollIntoView() // otherwise the message can be out of sight
+      result.replaceChildren(...before)
+      if (!before.length) closeResult()
+      choices.replaceChildren(button('Try again', () => itinerary(country, actions, days, month, from), { className: 'primary' }), button('Back', () => ask(country, actions)), button('Start over', start))
+    }
+  }
+
+  function jogja() {
+    trip = { skip: [] }
+    many('Which areas of Jogja? Pick one or more (1 area = 1 day).', Object.entries(areas).map(([v, l]) => [l, v]), 'All areas', (picked) => {
+      trip.areas = picked.length ? picked : Object.keys(areas)
+      one('How many days?', [1, 2, 3, 4].map((n) => [`${n} day${n > 1 ? 's' : ''}`, n, n > trip.areas.length]), (days) => {
+        trip.days = days
+        one('Budget per person?', [['Rp500k', 5e5], ['Rp1M', 1e6], ['Rp2M', 2e6], ['No limit', null]], (budget) => {
+          trip.budget = budget
+          const tags = ['nature', 'beach', 'culture', 'history', 'shopping', 'adventure', 'family']
+          many('What do you like?', tags.map((t) => [t[0].toUpperCase() + t.slice(1), t]), 'Anything', (picked) => {
+            trip.tags = picked
+            build()
+          })
+        })
+      })
+    })
+  }
+
+  // What kind of stop it is, at a glance. The Jogja plan calls meals 'makan'.
+  const ICONS = { see: ['camera', 'Sightseeing'], eat: ['utensils', 'Food'], do: ['footprints', 'Activity'], free: ['coffee', 'Free time'], sleep: ['bed', 'Hotel'], plane: ['plane', 'Plane'], train: ['train', 'Train'], bus: ['bus', 'Bus'] }
+  const icon = (kind) => {
+    const [name, label] = ICONS[kind === 'makan' ? 'eat' : kind] ?? ICONS.see
+    return Object.assign(el('span', lucide(name)), { className: 'icon', title: label, ariaLabel: label, role: 'img' })
+  }
+  const card = (d) =>
+    el('section', el('h2', `Day ${d.day}: ${d.areaName}`),
+      ...d.items.map((i) => el('div', el('time', i.time), icon(i.kind === 'makan' ? 'makan' : i.tags.includes('adventure') || i.tags.includes('shopping') ? 'do' : 'see'), el('span', i.name, el('small', i.note)), el('b', i.price ? `Rp${i.price.toLocaleString('en-US')}` : 'Free'),
+        i.swappable ? button('Swap', () => { trip.skip.push(i.name); answered(); build() }) : '')))
+
+  async function build() {
+    try {
+      const res = await fetch('/plan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(trip) })
+      const out = await res.json()
+      if (!out.plan) throw new Error(out.error)
+      say('assistant', out.answer)
+      // Swapping rebuilds the panel: stay where the reader was.
+      const at = result.scrollTop
+      result.replaceChildren(heading('Your Jogja itinerary'), pane('itinerary', ...out.plan.days.map(card)))
+      openResult()
+      result.scrollTop = at
+    } catch {
+      say('assistant', 'The server is not running or the choice is invalid.')
+    }
+    choices.replaceChildren(button('Start over', start, { className: 'primary' }))
+  }
+
+  // Hot reload during development: the server restarts when a file changes.
+  const live = new EventSource('/live')
+  let lost = false
+  live.onerror = () => (lost = true)
+  live.onopen = () => lost && location.reload()
+
+  fetch('/areas').then((r) => r.json()).then((data) => { areas = data; start(); loadOrigins().catch(() => {}) }) // offline: the built-in city list stays
+</script>
+</body>
+</html>
